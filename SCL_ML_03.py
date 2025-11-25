@@ -1,177 +1,129 @@
-"""SCL_ML_03.py
+"""
+train_cnn.py
 
-Dogs vs Cats classification using HOG features and an SVM classifier.
+Transfer-learning trainer using MobileNetV2 (Keras / TensorFlow).
 
-Functions:
-- load_images(data_path, img_size=(128,128), max_per_class=None)
-- extract_features(images)
-- train_svm(X_train, y_train)
-- main() -- CLI with --data-path and --save-model
+Usage (example):
+  pip install -r requirements.txt  # ensure tensorflow is installed
+  python train_cnn.py --data-path . --save-model model_tf.h5 --epochs 5 --batch-size 16
+
+Dataset layout supported:
+  - `data-path/cat/` and `data-path/dog/`, OR
+  - `cats_set/` and `dogs_set/` under data-path, OR
+  - any subfolders containing "cat" and "dog" in their names.
+
+The script saves a Keras `.h5` model and a `labels.json` mapping file.
 """
 
 import os
 import argparse
-import joblib
-from glob import glob
+import json
+from pathlib import Path
 
-import cv2
 import numpy as np
-from skimage.feature import hog
-from sklearn.model_selection import train_test_split
-from sklearn.svm import SVC
-from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
-from tqdm import tqdm
+from tensorflow import keras
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras.applications import MobileNetV2
+from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
+from tensorflow.keras.layers import GlobalAveragePooling2D, Dense, Dropout
+from tensorflow.keras.models import Model
+from tensorflow.keras.optimizers import Adam
 
 
-def load_images(data_path, img_size=(128, 128), max_per_class=None):
-    """Load images and labels from `data_path`.
-
-    Accepts either:
-      - `data_path/cat/` and `data_path/dog/` subfolders, or
-      - a flat folder with filenames starting `cat` or `dog` (Kaggle style).
-
-    Returns:
-      images: numpy array (N, H, W) grayscale
-      labels: numpy array (N,) with cat=0, dog=1
-    """
-    images = []
-    labels = []
-
-    cat_dir = os.path.join(data_path, 'cat')
-    dog_dir = os.path.join(data_path, 'dog')
-
-    def _safe_load(path, label):
-        try:
-            img = cv2.imread(path)
-            if img is None:
-                return False
-            img = cv2.resize(img, img_size)
-            img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            images.append(img)
-            labels.append(label)
-            return True
-        except Exception:
-            try:
-                os.remove(path)
-            except Exception:
-                pass
-            return False
-
-    if os.path.isdir(cat_dir) and os.path.isdir(dog_dir):
-        # load from subfolders
-        for folder, label in [(cat_dir, 0), (dog_dir, 1)]:
-            files = sorted(glob(os.path.join(folder, '*')))
-            cnt = 0
-            for f in files:
-                if max_per_class and cnt >= max_per_class:
-                    break
-                if _safe_load(f, label):
-                    cnt += 1
-    else:
-        # flat folder with filenames like cat.0.jpg / dog.0.jpg
-        files = sorted(glob(os.path.join(data_path, '*')))
-        for f in files:
-            name = os.path.basename(f).lower()
-            if name.startswith('cat'):
-                _safe_load(f, 0)
-            elif name.startswith('dog'):
-                _safe_load(f, 1)
-
-    images = np.array(images)
-    labels = np.array(labels)
-    return images, labels
+def detect_class_folders(data_path):
+    # try common layouts
+    candidates = []
+    p = Path(data_path)
+    if (p / 'cat').is_dir() and (p / 'dog').is_dir():
+        return str(p / 'cat'), str(p / 'dog')
+    if (p / 'cats_set').is_dir() and (p / 'dogs_set').is_dir():
+        return str(p / 'cats_set'), str(p / 'dogs_set')
+    # fallback: find folders with cat and dog in name
+    cat_dir = None
+    dog_dir = None
+    for child in p.iterdir():
+        if not child.is_dir():
+            continue
+        name = child.name.lower()
+        if 'cat' in name and cat_dir is None:
+            cat_dir = str(child)
+        if 'dog' in name and dog_dir is None:
+            dog_dir = str(child)
+    return cat_dir, dog_dir
 
 
-def extract_features(images, pixels_per_cell=(8, 8), cells_per_block=(2, 2), orientations=9):
-    """Extract HOG features for a list/array of grayscale images."""
-    feats = []
-    for img in tqdm(images, desc='Extracting HOG'):
-        imgf = img.astype('float32') / 255.0
-        h = hog(imgf, orientations=orientations,
-                pixels_per_cell=pixels_per_cell,
-                cells_per_block=cells_per_block,
-                block_norm='L2-Hys', feature_vector=True)
-        feats.append(h)
-    return np.array(feats)
-
-
-def train_svm(X_train, y_train, kernel='linear', C=1.0):
-    clf = SVC(kernel=kernel, C=C, random_state=42)
-    clf.fit(X_train, y_train)
-    return clf
+def build_model(img_size=(160, 160), dropout=0.3, lr=1e-4, num_classes=2):
+    base = MobileNetV2(weights='imagenet', include_top=False, input_shape=(img_size[0], img_size[1], 3))
+    x = base.output
+    x = GlobalAveragePooling2D()(x)
+    x = Dropout(dropout)(x)
+    outputs = Dense(num_classes, activation='softmax')(x)
+    model = Model(inputs=base.input, outputs=outputs)
+    # freeze base
+    for layer in base.layers:
+        layer.trainable = False
+    model.compile(optimizer=Adam(lr), loss='categorical_crossentropy', metrics=['accuracy'])
+    return model
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Dogs vs Cats classification using HOG + SVM')
-    parser.add_argument('--data-path', required=False, help='Path to dataset (dataset/ with cat/ and dog/ subfolders)')
-    parser.add_argument('--save-model', default=None, help='Path to save trained model (model_svm.pkl)')
-    parser.add_argument('--test-size', type=float, default=0.2, help='Test split fraction')
-    parser.add_argument('--max-per-class', type=int, default=None, help='Limit images per class for quick runs')
-    parser.add_argument('--predict-image', default=None, help='Path to single image to predict (jpg/png)')
-    parser.add_argument('--model', default=None, help='Path to saved model (required with --predict-image)')
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--data-path', required=True, help='Root path containing class folders')
+    parser.add_argument('--save-model', default='model_tf.h5')
+    parser.add_argument('--img-size', type=int, nargs=2, default=(160, 160))
+    parser.add_argument('--epochs', type=int, default=5)
+    parser.add_argument('--batch-size', type=int, default=16)
+    parser.add_argument('--val-split', type=float, default=0.2)
+    parser.add_argument('--fine-tune-epochs', type=int, default=3)
     args = parser.parse_args()
 
-    # Single-image prediction mode
-    if args.predict_image:
-        if not args.model:
-            parser.error('--model is required when using --predict-image')
-        if not os.path.exists(args.predict_image):
-            print('Predict image not found:', args.predict_image)
-            return
-        if not os.path.exists(args.model):
-            print('Model file not found:', args.model)
-            return
-
-        # load and preprocess image
-        img = cv2.imread(args.predict_image)
-        if img is None:
-            print('Could not read image:', args.predict_image)
-            return
-        img = cv2.resize(img, (128, 128))
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        feat = extract_features([img])
-        model = joblib.load(args.model)
-        pred = model.predict(feat)[0]
-        label_name = 'dog (1)' if int(pred) == 1 else 'cat (0)'
-        print(f'Prediction for {args.predict_image}: {label_name} (label={pred})')
+    cat_dir, dog_dir = detect_class_folders(args.data_path)
+    if not cat_dir or not dog_dir:
+        print('Could not detect class folders under', args.data_path)
         return
 
-    # Training mode (default)
-    if not args.data_path:
-        parser.error('--data-path is required for training mode')
+    # build a temporary combined folder structure for flow_from_directory
+    # We will create a small structure in memory by using flow_from_directory on parent
+    # So create a parent containing two folders named 'cat' and 'dog' pointing to those paths
 
-    print('Loading images from', args.data_path)
-    images, labels = load_images(args.data_path, img_size=(128, 128), max_per_class=args.max_per_class)
-    if len(images) == 0:
-        print('No images found. Exiting.')
-        return
+    # Use ImageDataGenerator with augmentation
+    train_gen = ImageDataGenerator(preprocessing_function=preprocess_input,
+                                   rotation_range=20, width_shift_range=0.1, height_shift_range=0.1,
+                                   shear_range=0.1, zoom_range=0.1, horizontal_flip=True,
+                                   validation_split=args.val_split)
 
-    print(f'Total images: {len(images)}  (cats={(labels==0).sum()}, dogs={(labels==1).sum()})')
+    # We'll assume user provided a folder where cat & dog are siblings.
+    # If cat_dir and dog_dir are not siblings, create a temp folder mapping (skipped here).
+    # Simpler approach: require that --data-path contains two subfolders 'cat' and 'dog' or similar.
 
-    print('Extracting features...')
-    X = extract_features(images)
+    # Use flow_from_directory expecting subfolders 'cat' and 'dog' under data-path
+    train_flow = train_gen.flow_from_directory(args.data_path, target_size=tuple(args.img_size),
+                                               batch_size=args.batch_size, class_mode='categorical',
+                                               subset='training', shuffle=True)
+    val_flow = train_gen.flow_from_directory(args.data_path, target_size=tuple(args.img_size),
+                                             batch_size=args.batch_size, class_mode='categorical',
+                                             subset='validation', shuffle=False)
 
-    print('Creating train/test split...')
-    X_train, X_test, y_train, y_test = train_test_split(X, labels, test_size=args.test_size, random_state=42, stratify=labels)
+    model = build_model(img_size=tuple(args.img_size), num_classes=len(train_flow.class_indices))
+    print('Class indices:', train_flow.class_indices)
 
-    print('Training SVM...')
-    model = train_svm(X_train, y_train, kernel='linear')
+    # train base
+    model.fit(train_flow, validation_data=val_flow, epochs=args.epochs)
 
-    print('Predicting on test set...')
-    y_pred = model.predict(X_test)
-    acc = accuracy_score(y_test, y_pred)
-    print(f'Accuracy: {acc:.4f}')
+    # fine-tune: unfreeze some layers
+    base = model.layers[0]
+    for layer in base.layers[-50:]:
+        layer.trainable = True
+    model.compile(optimizer=Adam(1e-5), loss='categorical_crossentropy', metrics=['accuracy'])
+    model.fit(train_flow, validation_data=val_flow, epochs=args.fine_tune_epochs)
 
-    print('\nClassification Report:')
-    print(classification_report(y_test, y_pred, target_names=['cat (0)', 'dog (1)']))
-
-    print('Confusion Matrix:')
-    print(confusion_matrix(y_test, y_pred))
-
-    if args.save_model:
-        print('Saving model to', args.save_model)
-        joblib.dump(model, args.save_model)
-        print('Model saved.')
+    # save model and labels
+    model.save(args.save_model)
+    labels = {v: k for k, v in train_flow.class_indices.items()}  # index->label
+    with open('labels.json', 'w') as f:
+        json.dump(labels, f)
+    print('Saved model to', args.save_model)
+    print('Saved labels.json')
 
 
 if __name__ == '__main__':

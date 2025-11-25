@@ -6,4 +6,5 @@ pillow
 joblib
 requests
 tqdm
-Flask
+flask
+tensorflow

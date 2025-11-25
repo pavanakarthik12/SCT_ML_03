@@ -2,30 +2,29 @@
 <html>
   <head>
     <meta charset="utf-8">
-    <title>Dogs vs Cats - Upload</title>
-    <style>
-      body { font-family: Arial, sans-serif; max-width: 800px; margin: 2rem auto; }
-      .preview { max-width: 300px; }
-      .box { border: 1px solid #ddd; padding: 1rem; border-radius: 6px; }
-    </style>
+    <title>Dogs vs Cats — Upload</title>
+    <style>body{font-family:Arial;max-width:900px;margin:2rem auto} .box{border:1px solid #eee;padding:1rem;border-radius:6px}</style>
   </head>
   <body>
     <h1>Dogs vs Cats — Upload an image</h1>
     <div class="box">
       <form action="/predict" method="post" enctype="multipart/form-data">
         <div>
-          <label for="image">Choose an image (jpg/png):</label><br/>
-          <input type="file" name="image" id="image" accept="image/*" required />
+          <label for="image">Choose image (jpg/png):</label><br>
+          <input type="file" name="image" id="image" accept="image/*" required>
         </div>
-        <div style="margin-top: .5rem;">
-          <label for="model_path">Model path (optional):</label><br/>
-          <input type="text" name="model_path" id="model_path" placeholder="model_svm.pkl" style="width:100%" />
+        <div style="margin-top:.5rem">
+          <label for="model_choice">Choose model (optional):</label><br>
+          <select name="model_choice" id="model_choice" style="width:100%">
+            <option value="">(use default / preferred model)</option>
+            {% for m in models %}
+              <option value="{{ m }}">{{ m }}</option>
+            {% endfor %}
+          </select>
         </div>
-        <div style="margin-top: .75rem;">
-          <button type="submit">Predict</button>
-        </div>
+        <div style="margin-top:.75rem"><button type="submit">Predict</button></div>
       </form>
     </div>
-    <p style="margin-top:1rem;color:#666">Tip: train a model first with <code>python SCL_ML_03.py --data-path dataset --save-model model_svm.pkl</code></p>
+    <p style="color:#666;margin-top:1rem">Tip: train a model first: <code>python train_cnn.py --data-path . --save-model model_tf.h5 --epochs 5</code></p>
   </body>
 </html>

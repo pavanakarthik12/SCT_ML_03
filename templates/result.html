@@ -4,31 +4,40 @@
     <meta charset="utf-8">
     <title>Prediction Result</title>
     <style>
-      body { font-family: Arial, sans-serif; max-width: 900px; margin: 2rem auto; }
-      .images { display:flex; gap:1rem; align-items:flex-start }
-      .images img { max-width: 360px; border:1px solid #ccc; }
-      .box { border:1px solid #eee; padding:1rem; border-radius:6px }
+      body{font-family:Arial;max-width:900px;margin:2rem auto}
+      .images{display:flex;gap:1rem}
+      .images img{max-width:380px;border:1px solid #ccc}
+      .box{border:1px solid #eee;padding:1rem;border-radius:6px}
     </style>
   </head>
   <body>
     <h1>Prediction</h1>
     <div class="box">
-      <p><strong>Label:</strong> {{ label_name }}</p>
-      <p><strong>Model:</strong> {{ model_path }}</p>
-      <p><strong>Reason:</strong> {{ reason }}</p>
+      <p style="font-size:1.3rem"><strong>{{ final_text }}</strong></p>
+      <p><strong>Reason:</strong> {% if probabilities %}Probability estimates shown below{% else %}Decision score shown if available{% endif %}</p>
     </div>
-    <h2>Original Image and HOG (explanation)</h2>
+
+    <h2>Images</h2>
     <div class="images">
       <div>
         <div style="font-weight:600">Original</div>
-        <img src="{{ original_image }}" alt="uploaded" />
+        <img src="{{ original_image }}" alt="original">
       </div>
       <div>
-        <div style="font-weight:600">HOG Visualization</div>
-        <img src="{{ hog_image }}" alt="hog" />
+        <div style="font-weight:600">HOG visualization (explanation)</div>
+        <img src="{{ hog_image }}" alt="hog">
       </div>
     </div>
 
-    <p style="margin-top:1rem;"><a href="/">Upload another image</a></p>
+    {% if probabilities %}
+    <h3 style="margin-top:1rem">Class probabilities</h3>
+    <div class="box">
+      {% for cls,p in probabilities.items() %}
+        <div style="margin-bottom:.5rem"><strong>{{ 'dog (1)' if cls=='1' else 'cat (0)' }}:</strong> {{ '%.1f'|format(p*100) }}%</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <p style="margin-top:1rem"><a href="/">Upload another image</a></p>
   </body>
 </html>
