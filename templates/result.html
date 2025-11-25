@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Prediction Result</title>
+    <style>
+      body { font-family: Arial, sans-serif; max-width: 900px; margin: 2rem auto; }
+      .images { display:flex; gap:1rem; align-items:flex-start }
+      .images img { max-width: 360px; border:1px solid #ccc; }
+      .box { border:1px solid #eee; padding:1rem; border-radius:6px }
+    </style>
+  </head>
+  <body>
+    <h1>Prediction</h1>
+    <div class="box">
+      <p><strong>Label:</strong> {{ label_name }}</p>
+      <p><strong>Model:</strong> {{ model_path }}</p>
+      <p><strong>Reason:</strong> {{ reason }}</p>
+    </div>
+    <h2>Original Image and HOG (explanation)</h2>
+    <div class="images">
+      <div>
+        <div style="font-weight:600">Original</div>
+        <img src="{{ original_image }}" alt="uploaded" />
+      </div>
+      <div>
+        <div style="font-weight:600">HOG Visualization</div>
+        <img src="{{ hog_image }}" alt="hog" />
+      </div>
+    </div>
+
+    <p style="margin-top:1rem;"><a href="/">Upload another image</a></p>
+  </body>
+</html>

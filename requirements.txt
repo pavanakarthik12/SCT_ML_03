@@ -1,7 +1,9 @@
 numpy
+opencv-python
 scikit-image
 scikit-learn
-opencv-python
+pillow
 joblib
+requests
 tqdm
-kaggle
+Flask
